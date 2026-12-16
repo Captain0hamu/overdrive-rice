@@ -51,8 +51,10 @@ in {
 }
 ```
 
-For all-window Kitty reload, append `globinclude ~/.local/state/overdrive-rice/kitty.conf`
-to kitty.conf and `export RICE_KITTY_INCLUDE=1` before sourcing the hook.
+For all-window Kitty reload, append `globinclude ../../.local/state/overdrive-rice/kitty.conf`
+to `~/.config/kitty/kitty.conf` and `export RICE_KITTY_INCLUDE=1` before sourcing the hook.
+Kitty requires a relative glob. Adjust it relative to the directory containing
+`kitty.conf` if you use custom XDG paths. An absent file after `rice reset` is expected.
 This uses Kitty's SIGUSR1 reload, not remote control.
 
 In a local KDE session `rice` applies an accent and remembers the previous
