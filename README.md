@@ -64,7 +64,12 @@ This uses Kitty's SIGUSR1 reload, not remote control.
 
 In a local KDE session `rice` applies an accent and remembers the previous
 selection colour for reset. Switching palettes leaves the wallpaper image
-unfiltered. With the plugin installed, standard local image wallpapers get
+unfiltered. After upgrading, reselect your palette once to clear any tint
+left by the previous plugin in a running Plasma session. If you installed
+`rice` with both Home Manager and `nix profile`, use `type -a rice` to check
+which copy runs first.
+
+With the plugin installed, standard local image wallpapers get
 CPU-driven saturation, tint, zoom, jitter and signal tears via KDE's
 `cpu/all/usage` sensor. No images are bundled. Other wallpaper plugins are
 skipped. Log back in after installing if Plasma has not discovered the plugin.

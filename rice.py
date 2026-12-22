@@ -66,6 +66,8 @@ def wallpaper(reset=False, **settings):
       if (!/^file:.*\\.(png|jpg|jpeg|webp|avif|bmp)$/i.test(image)) continue;
       d.wallpaperPlugin="org.nixos.overdrive";
       d.currentConfigGroup=["Wallpaper","org.nixos.overdrive","General"];
+      // Plasma can keep the old wallpaper loaded after an upgrade. Only neon skipped its tint.
+      if (d.readConfig("Style","neon")!=="neon") d.writeConfig("Style","neon");
       d.writeConfig("Image",image);
     """
     for key, value in settings.items():
