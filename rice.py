@@ -29,6 +29,20 @@ palettes = {
     "vaporwave":  ("#ff75d6", "#61f4ff", "#ffc0a4", "#8b36cf", "#241034"),
     "blood":      ("#ff314b", "#ff7259", "#ffb88b", "#ab0737", "#1d0309"),
     "monochrome": ("#f0f0f0", "#bebebe", "#ffffff", "#525252", "#101010"),
+    "ocean":      ("#46aaff", "#2de2d0", "#a2f9ff", "#2366ac", "#041426"),
+    "sakura":     ("#ff9fbd", "#c4adff", "#ffd9ba", "#a44a73", "#21121e"),
+    "sunset":     ("#ff874d", "#ff6491", "#ffda72", "#b34636", "#20101a"),
+    "aurora":     ("#47f5bd", "#9b89ff", "#bdfaff", "#007965", "#041c20"),
+    "amber":      ("#ffb000", "#ff8426", "#ffe595", "#9e5900", "#1b1002"),
+    "forest":     ("#9acb72", "#64c6a5", "#e6cb83", "#407552", "#0e1c14"),
+    "nebula":     ("#b577ff", "#709bff", "#ff88dc", "#794cba", "#120a26"),
+    "frost":      ("#a7cbeb", "#9dafce", "#e4f6ff", "#4f6e91", "#131d2b"),
+    "acid":       ("#b6ff00", "#ff00bb", "#fff500", "#8a22e6", "#10001c"),
+    "inferno":    ("#ff3600", "#ff8a00", "#ffeb00", "#c5140a", "#1a0300"),
+    "glitch":     ("#00f6ff", "#ff174f", "#f4ffff", "#005bff", "#02091b"),
+    "rave":       ("#ba46ff", "#00ff72", "#ff8900", "#7c35f2", "#0e0028"),
+    "nitro":      ("#ff6700", "#398bff", "#00ffff", "#bb4200", "#020c23"),
+    "riot":       ("#ff006e", "#ffd400", "#00ff9d", "#c50076", "#1b0011"),
 }
 
 
@@ -136,7 +150,7 @@ def theme(name):
                     text=True).strip()
                 write(backup, "#" + bytes(map(int, rgb.split(",")[:3])).hex())
             accent = palettes[name][0]
-            wallpaper(Style=name, Accent=accent)
+            wallpaper(Accent=accent)
         subprocess.run([plasma, "--accent-color", accent], timeout=10, check=True)
         if reset:
             backup.unlink()

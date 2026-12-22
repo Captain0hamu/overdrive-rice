@@ -7,7 +7,6 @@ WallpaperItem {
     id: root
     clip: true
     accentColor: configuration.Accent
-    readonly property string styleName: configuration.Style
     readonly property color accent: configuration.Accent
     readonly property bool enabledFx: configuration.Motion
 
@@ -22,6 +21,7 @@ WallpaperItem {
         NumberAnimation { duration: 850; easing.type: Easing.InOutQuad }
     }
     function ramp(from, to) { return Math.max(0, Math.min(1, (load - from) / (to - from))) }
+    readonly property real saturationBoost: ramp(20, 65)
     readonly property real heat: ramp(48, 95)
     readonly property real shake: ramp(79, 100)
     readonly property real glitch: ramp(94, 100)
@@ -50,16 +50,8 @@ WallpaperItem {
             id: face
             source: root.configuration.Image
             fillMode: Image.PreserveAspectCrop
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                saturation: (root.styleName === "neon" ? 0 : -1) + root.ramp(20, 65)
-            }
-        }
-        Rectangle {
-            anchors.fill: parent
-            color: root.accent
-            opacity: root.styleName === "neon" || root.styleName === "monochrome" ? 0 : 0.27
-            Behavior on color { ColorAnimation { duration: 450 } }
+            layer.enabled: root.saturationBoost > 0
+            layer.effect: MultiEffect { saturation: root.saturationBoost }
         }
         Repeater {
             model: root.glitch > 0 ? 2 : 0

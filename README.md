@@ -18,13 +18,18 @@ set `RICE_INTRO=0` before initialization to skip it. Ctrl+C skips animation.
 
 ```bash
 rice                     # palette swatches
-rice neon                # or matrix, cyberpunk, vaporwave, blood, monochrome
+rice ocean               # apply a palette by name
 rice random
 rice replay              # animation + Fastfetch
 rice off                 # stop wallpaper motion
 rice on
 rice reset               # original prompt, terminal colours and wallpaper
 ```
+
+Available palettes: `neon`, `cyberpunk`, `matrix`, `vaporwave`, `blood`,
+`monochrome`, `ocean`, `sakura`, `sunset`, `aurora`, `amber`, `forest`,
+`nebula` and `frost`. For bolder colours, try `acid`, `inferno`, `glitch`,
+`rave`, `nitro` or `riot`. Use Tab after `rice ` in Bash to complete a name.
 
 Each switch reads your original prompt and `~/.config/fastfetch/config.jsonc`,
 then writes overlays to `$XDG_STATE_HOME/overdrive-rice` (usually
@@ -58,8 +63,9 @@ Kitty requires a relative glob. Adjust it relative to the directory containing
 This uses Kitty's SIGUSR1 reload, not remote control.
 
 In a local KDE session `rice` applies an accent and remembers the previous
-selection colour for reset. With the plugin installed, standard local image
-wallpapers get a CPU-driven tint, zoom, jitter and signal tears via KDE's
+selection colour for reset. Switching palettes leaves the wallpaper image
+unfiltered. With the plugin installed, standard local image wallpapers get
+CPU-driven saturation, tint, zoom, jitter and signal tears via KDE's
 `cpu/all/usage` sensor. No images are bundled. Other wallpaper plugins are
 skipped. Log back in after installing if Plasma has not discovered the plugin.
 Set `RICE_PLASMA=0` to keep changes terminal-only.

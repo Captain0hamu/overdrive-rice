@@ -46,7 +46,10 @@ fastfetch() {
         command fastfetch "$@"
     fi
 }
-complete -W 'neon cyberpunk matrix vaporwave blood monochrome random reset replay on off' rice
+complete -W 'neon cyberpunk matrix vaporwave blood monochrome
+             ocean sakura sunset aurora amber forest nebula frost
+             acid inferno glitch rave nitro riot
+             random reset replay on off' rice
 if [[ -n ${KITTY_WINDOW_ID:-} && -z ${SSH_CONNECTION:-} && -z ${SSH_TTY:-} &&
       $TERM == xterm-kitty && -t 0 && -t 1 && -z ${BASH_EXECUTION_STRING:-} &&
       ${RICE_INTRO:-1} != 0 ]] &&
