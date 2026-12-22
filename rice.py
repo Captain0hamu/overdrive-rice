@@ -112,6 +112,10 @@ def render(name):
                 text = text.replace("{#@%d}" % index, "{#" + color + "}")
         write(state / target, text)
 
+    # Reduce background saturation by 12% to soften the tint in transparent Kitty windows.
+    channels = bytes.fromhex(bg[1:])
+    peak = max(channels)
+    bg = "#" + bytes(round(c + .12 * (peak - c)) for c in channels).hex()
     colors = [bg, accent, cool, bright, cool, accent, bright, "#f0f0f0"]
     kitty = f"""background {bg}
 foreground #f8f8ff
