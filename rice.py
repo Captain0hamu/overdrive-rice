@@ -177,6 +177,9 @@ def main():
         print((base / "init.bash").read_text())
     elif arg == "replay":
         runpy.run_path(str(base / "intro.py"))
+        # The intro restores the main screen, including the invoking prompt.
+        if sys.stdout.isatty():
+            print("\033[2J\033[H", end="", flush=True)
         args = ["--config", str(state / "fetch.jsonc")] if (state / "fetch.jsonc").exists() else []
         subprocess.run(["fastfetch", *args], check=True)
     elif arg in ("on", "off"):
