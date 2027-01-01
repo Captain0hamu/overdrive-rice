@@ -3,11 +3,14 @@ _rice_dir=${XDG_STATE_HOME:-$HOME/.local/state}/overdrive-rice
 _rice_base=${RICE_PROMPT:-${XDG_CONFIG_HOME:-$HOME/.config}/oh-my-posh/distrous-nixos.omp.json}
 export RICE_PROMPT=$_rice_base
 _rice_last=
+_rice_last_revision=
 _rice_sync() {
-    local rc=$? name=reset path=$_rice_base
+    local rc=$? name=reset revision= path=$_rice_base
     if [[ -r $_rice_dir/theme ]]; then name=$(<"$_rice_dir/theme"); fi
-    if [[ $_rice_last != "$name" ]]; then
+    if [[ -r $_rice_dir/revision ]]; then revision=$(<"$_rice_dir/revision"); fi
+    if [[ $_rice_last != "$name" || $_rice_last_revision != "$revision" ]]; then
         _rice_last=$name
+        _rice_last_revision=$revision
         if [[ $name != reset && -r $_rice_dir/prompt.omp.json ]]; then
             path=$_rice_dir/prompt.omp.json
         fi
