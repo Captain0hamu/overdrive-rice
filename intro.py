@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Molten Orbit. True-colour block animation for Kitty and rice replay.
+"""Dusk — full-size, foreground-only Kitty intro for overdrive-rice.
 
-Two square pixels share each character cell. Only the artwork has a background
-colour. No alternate screen, terminal palette changes, input reads or assets.
+The active terminal grid determines the artwork size. No stdin, alternate
+screen, background colours or external dependencies. Also runs via runpy.
 """
 import os
 import random
@@ -10,40 +10,32 @@ import signal
 import sys
 import time
 from functools import lru_cache
-from math import ceil, cos, exp, floor, sin, sqrt
+from math import ceil, cos, floor, sin, sqrt
 
 DURATION = 3.25
 FPS = 28
 CSI = '\033['
-
-
-def palette(hexes):
-    return tuple('#' + color for color in hexes.split())
-
-
-ICE = palette('2c83ff 16ceff 14fff5 74fffa c7fffa')
-FIRE = palette('ff374e ff641d ff9422 ffce47 fff49f fffbea')
-WHITE = '#fffdf2'
+ICE = ('#2c83ff','#16ceff','#14fff5','#74fffa','#c7fffa')
+FIRE = ('#ff374e','#ff641d','#ff9422','#ffce47','#fff49f','#fffbea')
 MESSAGES = (
     ("Okey, job's done...", 0.12, 1.55, ICE),
     ("Free to go now.", 1.70, DURATION, FIRE[1:]),
 )
 
-# Deep violet dust, basalt, incandescent fractures and the polished road.
-DUST = palette('04030a 090614 11091e 1a0c33 290d4b 3b115e 521571 6b178a '
-               '861b9e a423ab be2bad e143ae f86eb9 ff9fdb ffc7f9 fff4ff')
-LAVA = palette('080610 110a19 1b1022 342037 542039 86132a bc1022 e51711 '
-               'ff3507 ff5705 ff8006 ffa70e ffd444 fff38a fffbd4 fffff8')
-TRACK = palette('090a20 111335 1d2052 292f72 3b438e 535eae 6a78ce 8494ec '
-                'a3b5ff bccaff d3deff e4ecff f0f5ff f9fcff ffffff')
-FLAME = palette('7a114b c40b56 ff1765 ff3645 ff6916 ffb12a fff4ac ffffe5 ffffff')
-RAIL = palette('2a0819 7f0b18 e3190e ff5705 ff9306 ffc325 fff48a fffff3')
-GLOW = palette('531351 921d83 dd2d95 ff5aa9 ff95cc ffc2ef ffeaff ffffff')
+WHITE = '#fffdf2'
+# Keep bright type separate from the larger, less intense areas of the scene.
+EXHAUST = ('#962346','#c03a37','#db5f30','#e78a42','#eda962','#f9ce88')
+DOTS = (1, 2, 4, 64, 8, 16, 32, 128)
+QUADS = ' ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█'
 
 
 def viewport(cols, rows):
+    """Leave safe margins for wrapping and for the prompt below the picture."""
+    # A 1920 x 1080 window typically holds 192 x 54 or 213 x 60 cells.
+    # Keep the road in proportion when the terminal is tiled or ultrawide.
     h = min(72, rows - 2, max(12, cols // 3))
-    return min(256, cols - 2, 5*h), h
+    w = min(256, cols - 2, 5*h)
+    return w, h
 
 
 def smooth(x):
@@ -51,273 +43,334 @@ def smooth(x):
     return x*x*(3-2*x)
 
 
-@lru_cache(maxsize=2)
-def nebula(w, h):
-    """Distant clouds and the violet backlight behind the orbital belt."""
-    sky = []
-    for y in range(h):
-        row = []
-        v = y/h
-        for x in range(w):
-            u = x/w
-            haze = sin(u*20 + sin(v*9)) + .55*sin(v*17 - u*36) + .33*cos(63*u + 19*v)
-            band = u - .31 - .17*v + .029*haze
-            light = (6 + 3*v + haze)*exp(-47*band*band)
-            light += (7 + haze)*exp(-42*(u-.67)**2 - 3*(v-.77)**2)
-            light += 2.5*exp(-17*(u-.34)**2 - 2*(v-.2)**2)
-            row.append(DUST[min(15, int(light))])
-        sky.append(row)
-    return sky
+class Scene:
+    """World units are square. A cell holds 2x4 dots or 2x2 solid quadrants."""
+    def __init__(self, width, height):
+        self.w = width
+        self.h = height*2
+        self.cells = [[(16,' ')]*width for _ in range(height)]
 
+    def put(self, x, y, color, ch):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.cells[int(y)//2][int(x)] = (color, ch)
 
-def streak(pixels, x, y, dx, dy, color):
-    """Clipped line, including steep radial streaks."""
-    n = max(1, round(max(abs(dx), abs(dy))))
-    w = len(pixels[0])
-    for i in range(n+1):
-        px = round(x + dx*i/n)
-        py = round(y + dy*i/n)
-        if 0 <= px < w and 0 <= py < len(pixels):
-            pixels[py][px] = color
-
-
-def planet(pixels, cx, cy, radius, phase):
-    """Rotate a field of branching molten seams over a spherical crust."""
-    w = len(pixels[0])
-    ct, st = cos(phase), sin(phase)
-    inv = 1/radius
-    glow = .17*radius + 1
-    for y in range(max(0, floor(cy-radius-glow)), min(len(pixels), ceil(cy+radius+glow))):
-        row = pixels[y]
-        v = (y+.5-cy)*inv
-        span = sqrt(max(0, (radius+glow)**2-(y+.5-cy)**2))
-        for x in range(max(0, floor(cx-span)), min(w, ceil(cx+span))):
-            u = (x+.5-cx)*inv
-            d = u*u + v*v
-            if d > 1:
-                strength = 1 - radius*(sqrt(d)-1)/glow
-                if strength > 0:
-                    color = DUST[int(3 + 10*strength*strength)]
-                    if color > row[x]:
-                        row[x] = color
+    def line(self, x, y, endx, endy, color, weight=1):
+        """Subcell strokes let the road bend smoothly at shallow angles."""
+        x0, y0 = round(x*2), round(y*2)
+        dx, dy = round(endx*2)-x0, round(endy*2)-y0
+        n = max(abs(dx),abs(dy),1)
+        for i in range(n+1):
+            px, py = x0+round(dx*i/n), y0+round(dy*i/n)
+            if not (0 <= px < self.w*2 and 0 <= py < self.h*2):
                 continue
-            z = sqrt(1-d)
-            # Rotate the surface, then warp it with two scales of turbulence.
-            p = 6.2*(u*ct + z*st) - 1.7*v
-            q = 5.8*v + 1.9*(z*ct-u*st)
-            a = p + .59*sin(2*q-p*.61) + .24*sin(4*p + 4*q)
-            b = q + .54*sin(1.6*p) + .22*cos(5*q - 3*p)
-            vein = abs(sin(1.87*a) + .77*cos(2.41*b) + .18*sin(6*a+3*b))
-            branch = abs(cos(2.93*p+sin(3*q)) + .6*sin(4.2*q+1.2*p))
-            heat = 12.9 - 13.5*vein + 1.6*sin(2*b-a) + 1.15*cos(9*p+4*q)
-            heat = max(heat, 8.6-15*branch-2.4*vein, 1.9+1.9*sin(6*p-3*q)+cos(7*q+2*p))
-            heat += d*d*d*3.2 + .9*u - .9*v
-            if z < .28:
-                heat = max(heat, 13.5-12*z)
-            row[x] = LAVA[min(15,max(0,int(heat)))]
+            row = self.cells[py//4]
+            idx = px//2
+            old, char = row[idx]
+            mask = ord(char)-0x2800 if old == color and '⠀' <= char <= '⣿' else 0
+            bit = (px%2)*4 + py%4
+            mask |= DOTS[bit]
+            if weight > 1:
+                mask |= DOTS[bit ^ (1 if abs(dx)>abs(dy) else 4)]
+            row[idx] = color, chr(0x2800+mask)
 
+    def half(self,x,y,color):
+        if 0<=x<self.w and 0<=y<self.h:
+            row = self.cells[y//2]
+            c, char = row[x]
+            ch = '▄' if y%2 else '▀'
+            if color==c and char!=ch:
+                ch = '█'
+            row[x] = color,ch
 
-def space(w, h, van, t, distance):
-    sky = [row.copy() for row in nebula(w,h)]
-    rng = random.Random(991)
-    for i in range(w*h//70):
-        x = int((rng.random()*w - distance*(.12 + .14*(i%3))) % w)
-        y = int(rng.random()*h)
-        glint = DUST[9+i%6] if sin(i+4*t)>.48 else TRACK[3+i%4]
-        if glint > sky[y][x]:
-            sky[y][x] = glint
+    def orb(self, x, y, radius, t):
+        """Project a rotating crust onto a sphere, with a hot sunlit edge."""
+        ramp = ('#382442','#542249','#832449','#a62347','#c12a36',
+                '#d64328','#e26320','#ee8b2b','#f6af45','#fed189')
+        left = max(0, floor(x-radius-2))
+        right = min(self.w, ceil(x+radius+2))
+        for j in range(max(0, int((y-radius-2)/2)),min(self.h//2, ceil((y+radius+2)/2))):
+            v = (2*j+1-y)/radius
+            for i in range(left,right):
+                u = (i+.5-x)/radius
+                d = sqrt(u*u+v*v)
+                rim = (1-d)*radius
+                if rim < -2.1:
+                    continue
+                light = .62*v-.43*u
+                if rim < -.72:
+                    color, ch = ('#d83f99','·') if rim > -1 else ('#662c75','.')
+                elif rim < .93:
+                    mask = 0
+                    for b in range(4):
+                        if (u+(.25 if b&1 else -.25)/radius)**2 + (v+(.5 if b&2 else -.5)/radius)**2 <= (1+.21/radius)**2:
+                            mask |= 1<<b
+                    color = '#edbb7a' if light>.22 else '#dc578f'
+                    ch = QUADS[mask] if mask else ('▄' if v<0 else '▀')
+                else:
+                    z = sqrt(max(0, 1-d*d))
+                    p = 5*(u*cos(t)+z*sin(t)) + 1.4*v
+                    q = 5*v + 1.7*z
+                    # Two frequencies break the lava into branching seams.
+                    a = p + .58*sin(1.9*q-.4*p) + .22*cos(4*q+2*p)
+                    b = q + .73*sin(p*1.5) + .18*cos(q*2-3*p)
+                    cracks = abs(sin(1.8*a)+.68*cos(2.4*b)+.22*sin(4*a+b))
+                    heat = 7.8 - 6.6*cracks + 2.25*light + 3*d**6
+                    k = min(9,max(0,int(heat)))
+                    color, ch = ramp[k], '.:;x%▒▓▓██'[k]
+                self.cells[j][i] = (color, ch)
 
-    for i,(u,v) in enumerate(((.09,.13),(.31,.18),(.36,.62),(.85,.11),(.23,.48))):
-        x, y = round(w*u-distance*.38), round(h*v)
-        arm = max(1, round(w*(.013+.006*sin(t*4+i))))
-        for k in range(-arm, arm+1):
-            color = DUST[15-abs(k)*7//arm]
-            if 0 <= x+k < w:
-                sky[y][x+k] = color
-            if 0 <= x < w and 0 <= y+k < h:
-                sky[y+k][x] = color
+    def space(self, van, horizon, t, distance):
+        w, h = self.w, self.h
+        rng = random.Random(991)
+        for i in range(w*h//max(47, w//3)):
+            x = (rng.random()*w-distance*.22*(1+i%3)) % w
+            y = rng.random()*horizon
+            self.put(x,y,('#614484','#ae92f8','#505887','#d1a1ed')[i%4],
+                     '+' if sin(i+4*t)>.94 else '.')
+        for dx,dy in ((.075,.13),(.32,.34),(.9,.19)):
+            x, y = dx*w-distance*.6, dy*h
+            self.put(x,y,'#ffd9ff','✦')
+            for offset in (-1,1):
+                self.put(x+offset,y,'#9859da','─')
+        self.orb(w*(.646-.006*distance),h*.014,min(w*.215,h*.425),.18*t)
+        self.orb(w*(.19-.013*distance),h*(.33-.004*distance),h*.125,.41*t+.88)
+        self.orb(w*(.296-.006*distance),h*.18,h*.061,.2*t+1.2)
+        self.orb(w*(.873+.008*distance),h*.345,h*.064,.25*t)
+        # A clipped fan of radial streaks at either side of the lens.
+        for i in range(18):
+            side = -1 if i%2 else 1
+            x = w if side>0 else 0
+            y = horizon*rng.random()*.8
+            z = 1-(distance*.42+rng.random())%1
+            dx,dy = (x-van)*.26, (y-horizon)*.26
+            self.line(x-z*dx,y-z*dy,x-(z-.46)*dx,y-(z-.46)*dy,
+                      ('#573795','#ad55df','#365bd2')[i%3],1+i%2)
+        for i in range(32 + w//10):
+            z = (rng.random()+distance*.19)%1
+            side = -1 if i%2 else 1
+            dx = side*w*(.20+.94*z*z)
+            dy = -h*(.04+.75*z*z)*rng.random()
+            x, y = van+dx, horizon+dy
+            if 0<x<w and 0<y<horizon:
+                tail = .02 + .16*z*z
+                self.line(x,y,x-dx*tail,y-dy*tail,('#b53797','#773cac','#6c6fec')[i%3])
+                self.put(x,y,('#ffc6ed','#fb738b','#c59aff')[i%3],'·' if z<.5 else '*')
 
-    # Parallax makes the nearby rocks pass faster than the primary.
-    planet(sky, w*(.59-.0026*distance), h*.12, min(w*.211,h*.751), .22*t)
-    for i,(x,y,r,speed) in enumerate((
-        (.180,.76,.215,-.008), (.258,.30,.065,-.005), (.323,.63,.079,-.001),
-        (.396,.846,.078,.001), (.288,.793,.044,-.004), (.125,.456,.058,-.012),
-        (.676,.86,.094,.005), (.466,.919,.036,.002), (.82,.315,.038,.006))):
-        planet(sky,w*(x+speed*distance),h*(y-.002*distance),max(1,h*r),i+.48*t)
+    def road(self, van, horizon, distance, t):
+        w, h = self.w, self.h
+        depth = h-horizon
+        bend = w*(.50+.052*sin(t*2.55))-van
 
-    # Sodium windows and blue beams recede towards the right-hand rail.
-    for x in range(round(.69*w), w):
-        u = (x/w-.69)/.31
-        height = int(h*(.055+.80*u))
-        if height < 2:
-            continue
-        for y in range(h-height,h):
-            tier = (h-y)/height
-            phase = int(23/(u+.24)+distance*3+int(22*tier)*1.6)
-            if tier>.65:
-                col = RAIL[3+phase%4] if phase%4 and int(22*tier)%3==0 else DUST[1]
+        def point(f, lane):
+            return (van + bend*f*(2-f) + lane*w*(.018+1.28*f), horizon+f*depth)
+
+        # Fixed longitudinal strips and short, moving transverse seams.
+        for lane in (-.94,-.89,-.58,-.295,-.26,.26,.295,.58,.89,.94):
+            if abs(lane) == .295:
+                c = '#84c8ff' if lane<0 else '#ce9fff'
+            elif abs(lane) == .94:
+                c = '#df90d7'
             else:
-                col = TRACK[(1,2,2,4,3,1,1,6,5,2,3,1,2,1,7,2)[int(34*tier)%16]]
-                if phase%8 < 2:
-                    col = TRACK[1]
-            sky[y][x] = col
-    planet(sky,w*(.855+.013*distance), h*.738,h*.062,1.2+.39*t)
-    for i in range(w//4):
-        # Tiny spalls crossing the violet band.
-        z = (rng.random()+distance*.085)%1
-        x = round(van + (rng.random()-.38)*w*(.12+.65*z))
-        y = round(h*(1-z**1.8))
-        if 1 <= x < w and 1 <= y < h:
-            sky[y][x] = LAVA[3 if i%3 else 10]
-            if i%4==0:
-                sky[y-1][x-1] = LAVA[8]
-    for i in range(34):
-        z = (rng.random()+distance*.2)%1
-        edge = w-1 if i%2 else 0
-        x = van+(edge-van)*(.65+.42*z)
-        y = h*rng.uniform(.03,.87)
-        streak(sky,x,y,(van-x)*.12,(h-y)*.12,(DUST[7],TRACK[4],GLOW[2])[i%3])
-    return sky
+                c = '#4740ae'
+            prev = point(0,lane)
+            for i in range(1,13):
+                nxt = point(i/12,lane)
+                self.line(*prev,*nxt,c,2 if abs(lane) in (.295,.94) else 1)
+                prev = nxt
+                if not 0<=prev[0]<w:
+                    break
 
-
-def highway(pixels, w, h, van, t, distance):
-    """Project the same moving road texture through every scanline."""
-    horizon = len(pixels)
-    depth = h - horizon
-    bend = w*(.49+.035*sin(2.45*t)) - van
-    for j in range(depth):
-        f = (j+.5)/depth
-        center = van + bend*f*(2-f)
-        scale = w*(.032 + .82*f)
-        z = 1.82/(f+.07) + distance
-        row = []
-        for x in range(w):
-            lane = (x-center)/scale
-            a = abs(lane)
-            # Pale titanium center, darker side lanes, lit seams and arrows.
-            panel = (z-.73*a) % 1
-            shine = int(88*lane + .55*sin(z*3))
-            tone = (1,0,1,-1,0,1,0,-1,0,0,2,0,0,-1,0,1)[shine%16]
-            if a < .30:
-                value = 10 + tone + (2 if panel<.18 else 0)
-                if -.083 < lane < -.075 or .28 < a < .295:
-                    value = 6
-                if panel > .965:
-                    value = 8
-                if abs((z-2.4*a)%1-.5) < .033 and .11 < a < .275:
-                    value = 14
-                col = TRACK[value]
-            elif a < .34:
-                col = TRACK[14 if a < .323 else 4]
-            elif a < .365:
-                col = TRACK[6 if panel<.6 else 10]
-            elif .63 < a < .65:
-                col = TRACK[10]
-            else:
-                col = TRACK[3 + tone + (2 if panel < .08 else 0)]
-                if .48 < a < .55 and z%1 < .22:
-                    col = RAIL[6 if z%1 < .12 else 4]
-                if lane>.36 and (z-2*a)%1 > .83:
-                    col = GLOW[(4,5,6,7)[shine%4]]
-            row.append(col)
-        pixels.append(row)
-
-    # The illuminated barrier grows in height and lamp spacing near the camera.
-    for x in range(w):
-        r = abs(x-van)/w
-        top = int(horizon-h*(.006+r*(.40 if x<van else .14)))
-        bottom = min(h,int(horizon+h*(.008+r*(.10 if x<van else .24))))
-        span = max(1,bottom-top)
-        phase = (2.3/(r+.022)+distance*1.6)%1
-        for y in range(top,bottom):
-            v = (y-top)/span
-            if y == top:
-                col = '#fff4ff'
-            elif v < .27:
-                col = '#2d1028'
-            elif v > .87:
-                col = GLOW[3 if phase<.4 else 5]
-            elif phase < .62:
-                col = RAIL[7 if .46 < v < .66 else 5 if .38 < v < .76 else 3]
-            else:
-                col = RAIL[1 if x<van else (3 if .42 < v < .75 else 2)]
-            pixels[y][x] = col
-
-
-def exhaust(pixels, x, y, slope, size, t, boost):
-    """Hot white jets with gold fringes, reflected in a wider pink wake."""
-    w, h = len(pixels[0]), len(pixels)
-    for px in range(max(0,int(x)-1),w):
-        dx = px+.5-x
-        u = dx/max(size,w*.15)
-        phase = u*23-31*t
-        mid = y+dx*slope+.18*sin(phase*.52)
-        width = .87+size*.056+dx*.060+.24*sin(phase)
-        for py in range(max(0,int(mid-width*1.6)),min(h,ceil(mid+width*1.6))):
-            edge = abs(py+.5-mid)/width
-            if edge < .63:
-                color = WHITE
-            elif edge < 1.06:
-                heat = 8.3-10*(edge-.6)-u+.42*sin(phase)+boost
-                color = FLAME[max(2,min(8,int(heat)))]
-            elif edge < 1.39+.09*sin(phase):
-                color = GLOW[2+int(4*abs(sin(edge*6+phase*.18)))]
-            else:
+        # Inverse depth moves the guard lights and lane markers in lockstep.
+        for i in range(16):
+            z = i + 1 - (distance%1)
+            f = 1.36/(z+.37)
+            near = min(1.08, 1.36/(z+.14))
+            if f>1.08:
                 continue
-            pixels[py][px] = color
+            for side in (-1,1):
+                p = point(f,side*.32)
+                q = point(f,side*.88)
+                self.line(*p,*q,'#38378c')
+                self.line(*point(f,side*.64),*point(near,side*.64),'#e59941',2)
+                if f>.14:
+                    self.line(*point(f,side*.315),*point(near,side*.315),'#9cc0e3',2)
+            if f>.12:
+                x,y = point(f,0)
+                for side in (-1,1):
+                    self.line(x,y,*point(f+.085*f*f,side*.20),'#585bd3')
+
+        # Project glowing longitudinal strips at each half-cell of height.
+        for j in range(horizon, h):
+            f = (j-horizon+.5)/depth
+            for lane, hue, width in ((-.30,'#7198d4',.5),(.30,'#a187db',.5),
+                                     (-.92,'#d362ad',1),(.92,'#d362ad',1),
+                                     (-.77,'#494bcc',.7),(.77,'#494bcc',.7)):
+                x,_ = point(f,lane)
+                end,_ = point(f+1/depth,lane)
+                edge = int(x)
+                border = round(end + width*f*(-1 if lane<0 else 1))
+                if 0<=edge<w:
+                    for col in range(min(edge,border),max(edge,border)+1):
+                        self.half(col, j, hue)
+
+        # Short reflections on the outside of each luminous stripe.
+        for i in range(24):
+            f = ((.618*i + .25*distance)%1)**2
+            lane = (.35 + (i*13 % 11)*.019) * (-1 if i%2 else 1)
+            self.line(*point(f,lane),*point(f+.14*f*f,lane),
+                      ('#423b9f','#4d70c3','#654caa')[i%3])
+
+        # Moving reflections share the depth of the road panels.
+        if w >= 128:
+            for n in range(20):
+                f = 1.36/(1.5 + (n%4) - (distance + n*.037)%1)
+                if f > 1:
+                    continue
+                side = -1 if n%2 else 1
+                lane = (.06 + .039*(n//4))*side
+                self.line(*point(f,lane),*point(f+.105*f*f,lane),
+                          ('#3568bc','#42389a','#8277da')[n%3])
+
+        # A row of recessed amber panels rushes past each side of the rider.
+        for i in range(6):
+            f = 1.36/(i + 1.37 - distance%1)
+            if .19 < f < .98:
+                for lane in (-.615,.615):
+                    x,y = point(f,lane)
+                    if 0 < x < w:
+                        for offset in range(-round(f*3),round(f*3)+1):
+                            self.half(int(x)+offset,int(y),EXHAUST[5] if abs(offset)<f*2 else EXHAUST[1])
+
+        # On wide terminals there is enough space to see the polished rails.
+        # Draw the long continuous reflections behind the passing lights.
+        if w >= 128:
+            for side in (-1,1):
+                for height, color in ((-.38,'#9d397d'),(.56,'#77355f'),(.82,'#583b85')):
+                    x0, y0 = point(0,side)
+                    for n in range(1,25):
+                        f = n/24
+                        x,_ = point(f,side)
+                        y = horizon + f*depth*height
+                        self.line(x0, y0, x, y, color)
+                        x0,y0 = x,y
+                        if not 0 <= x < w:
+                            break
+
+        # The upper rail is above eye level; the lower rail hugs the track.
+        for side in (-1,1):
+            prev = point(0,side)
+            for j in range(1,25):
+                f = j/24
+                x,y = point(f,side)
+                self.line(*prev,x,horizon-.50*f*depth,'#d05eaf',2)
+                prev = x,horizon-.50*f*depth
+                if not 0<=x<w:
+                    break
+            for i in range(18):
+                z = i+1-(distance%1)
+                f = 1.36/(z+.37)
+                near = 1.36/(z+.05)
+                x,_ = point(f,side)
+                xx,_ = point(near,side)
+                if not 0 <= x < w:
+                    continue
+                self.line(x,horizon+.45*f*depth,xx,horizon+.45*near*depth,'#ff4625',2)
+                if f>.12:
+                    self.line(x,horizon-.58*f*depth,xx,horizon-.58*near*depth,'#e8b488',2)
+                for col in range(max(0,round(min(x,xx))),min(w,round(max(x,xx))+1)):
+                    r = f+(near-f)*(col-x)/(xx-x or 1)
+                    self.half(col, int(horizon+.12*r*depth), '#e35f1d')
+
+                if f>.13:
+                    self.put(x,horizon+.12*f*depth,'#fed083','▪')
+
+    def jet(self, x, y, slope, size, t, boost):
+        """A warm core and a broken trail. Both nozzles share the bank angle."""
+        for i in range(max(0,int(x)-1), self.w):
+            dx = i + .5 - x
+            u = dx/max(size, self.w*.15)
+            phase = u*23-31*t
+            mid = y+dx*slope+.14*sin(phase*.52)
+            width = .80+size*.034+dx*.036+.16*sin(phase)
+            for j in range(max(0,int((mid-width-2)/2)),min(self.h//2,ceil((mid+width+2)/2))):
+                delta = 2*j+1-mid
+                edge = (abs(delta)-.6)/width
+                v = 1.29-edge*.99-u*.29+.08*sin(phase+delta)+.21*boost
+                k = max(0,min(5,int(v*5)))
+                if edge > 1.03:
+                    continue
+                if abs(delta) <= 1.05:
+                    k = max(k, 5 if u<.77+boost else 3)
+                    char = '█'
+                elif edge>.74:
+                    char = '▄' if delta<0 else '▀'
+                else:
+                    char = '░▒▓███'[k]
+                self.cells[j][i] = (EXHAUST[k],char)
+
+    def rider(self, van, horizon, t, boost):
+        # The camera eases toward the rider, then loses ground on ignition.
+        h, w = self.h, self.w
+        size = min(h*.69,w*.39) * (.91+.085*sin(3.1*t+.45)-.63*boost)
+        size = max(6, size)
+        center = .60*w - .062*w*sin(2.55*t) + .035*w*sin(4.1*t)
+        cx = center+(van+.052*w-center)*boost
+        cy = horizon + (.044*h + .50*sin(7*t))*(1-boost)
+        lean = -.04+.10*sin(3.1*t)
+        scale = size/64
+
+        def project(x,y):
+            return cx+(x-32)*scale, cy+(y-32+(x-32)*lean)*scale
+
+        # Twin jets follow the boots. Embers move independently down the lane.
+        for nx,ny,slope in ((44,36,.24),(57,57,.52)):
+            x,y = project(nx,ny)
+            for k in range(10):
+                u = (k*.618+t*(1.5+k*.09))%1
+                dx = (w-x)*u
+                yy = y+dx*(slope+lean)+sin(8*k+ny)*(2+.14*dx)
+                self.line(x+dx,yy,x+dx+1+u*4,yy+(1+u*4)*slope,EXHAUST[k%5])
+
+            self.jet(x,y,slope+lean,size,t,boost)
+
+        # Rasterise overlapping cutouts at half-column resolution. Keep
+        # one extra bit of detail on thin visor, glove and boot highlights.
+        x0 = max(0,floor(cx-size*.56))
+        x1 = min(w,ceil(cx+size*.56))
+        y0 = max(0,floor((cy-size*.60)/2))
+        y1 = min(h//2,ceil((cy+size*.60)/2))
+        pixels = [[0]*((x1-x0)*2) for _ in range((y1-y0)*2)]
+        for ink, points in SILHOUETTE:
+            path = [project(px,py) for px,py in points]
+            edges = list(zip(path,path[1:]+path[:1]))
+            for y in range(max(y0*2,int(min(p[1] for p in path))),
+                           min(y1*2,ceil(max(p[1] for p in path)))):
+                hits = sorted(a+(y+.5-b)*(c-a)/(d-b)
+                              for (a,b),(c,d) in edges if (b>y+.5)!=(d>y+.5))
+                row = pixels[y-y0*2]
+                for a,b in zip(hits[::2],hits[1::2]):
+                    lo = max(0, round(2*(a-x0)))
+                    hi = min(len(row),round(2*(b-x0)))
+                    if hi>lo:
+                        row[lo:hi] = [ink]*(hi-lo)
+
+        for j in range(y0,y1):
+            top, bottom = pixels[(j-y0)*2:(j-y0)*2+2]
+            for i in range(x0,x1):
+                a = 2*(i-x0)
+                values = (top[a],top[a+1],bottom[a],bottom[a+1])
+                peak = max(values)
+                if peak == 0:
+                    continue
+                cutoff = peak-2 if peak>=6 else 1
+                mask = sum(1<<n for n,k in enumerate(values) if k>=cutoff)
+                self.cells[j][i] = (INK[peak],QUADS[mask])
 
 
-def rider(pixels, van, horizon, t, boost):
-    w, h = len(pixels[0]), len(pixels)
-    size = max(7, min(h*.64,w*.37)*(.91+.085*sin(3.1*t+.45)-.62*boost))
-    center = .60*w-.062*w*sin(2.55*t)+.035*w*sin(4.1*t)
-    cx = center + (van+.052*w-center)*boost
-    cy = horizon + (.046*h+.50*sin(7*t))*(1-boost)
-    lean = -.04+.10*sin(3.1*t)
-    scale = size/64
-
-    def project(x,y):
-        return cx+(x-32)*scale, cy+(y-32+(x-32)*lean)*scale
-
-    # Contact shadow and reflected light follow the rider's actual size.
-    for k in range(-int(size*.082),int(size*.082)+1):
-        cy_shadow = round(cy+size*.35+k)
-        if horizon <= cy_shadow < h:
-            extent = round(size*.32*sqrt(max(0,1-(k/(size*.083))**2)))
-            x0 = round(cx-size*.105+k*1.25)
-            for x in range(max(0,x0-extent),min(w,x0+extent)):
-                d2 = ((x-x0)/(.32*size))**2+(k/(.083*size))**2
-                tone = int(5.2+4.95*d2+.8*sin(.66*x+cy_shadow*.4+t*12))
-                pixels[cy_shadow][x] = min(pixels[cy_shadow][x], TRACK[tone])
-
-    for nx,ny,slope in ((44,36,.24),(57,57,.52)):
-        x,y = project(nx,ny)
-        for k in range(10):
-            u = (k*.618+t*(1.5+k*.09))%1
-            dx = (w-x)*u
-            yy = y+dx*(slope+lean)+sin(8*k+ny)*(2+.14*dx)
-            streak(pixels,x+dx,yy,1+u*4,(1+u*4)*slope,FLAME[k%7])
-        exhaust(pixels,x,y,slope+lean,size,t,boost)
-
-    # Paint the overlapping contours in back-to-front order.
-    for ink, points in SILHOUETTE:
-        path = [project(px,py) for px,py in points]
-        edges = list(zip(path,path[1:]+path[:1]))
-        first = max(0, floor(min(p[1] for p in path)))
-        last = min(h, ceil(max(p[1] for p in path)))
-        for y in range(first,last):
-            hits = sorted(a+(y+.5-b)*(c-a)/(d-b)
-                          for (a,b),(c,d) in edges if (b>y+.5)!=(d>y+.5))
-            for a,b in zip(hits[::2],hits[1::2]):
-                lo,hi = max(0,round(a)),min(w,round(b))
-                if hi>lo:
-                    pixels[y][lo:hi] = [INK[ink]]*(hi-lo)
-
-
-# Black body and boots, petrol-blue facets, green cuffs and backlit gloves.
-INK = ('', '#020409','#050f16','#07222f','#08505f','#0ca0ad',
-       '#03891c','#50e938','#1de2df','#88fff9','#f7ffff','#ff8a25','#bc556b','#770e44')
-
+# Hand drawn in a 64-unit square, back to front. Each layer uses a single ink.
+INK = ('', '#080d1c','#0a1a31','#0a3b50','#096878','#10a9b7',
+       '#06943d','#54d839','#19c7c6','#76e9e5','#d7fffc','#e58132',
+       '#b85568','#79304a')
 SILHOUETTE = (
     # Far leg, boot and igniter.
     (1, ((18,24),(37,25),(45,30),(46,42),(39,42),(33,37),(20,34))),
@@ -381,7 +434,7 @@ SILHOUETTE = (
     (2, ((15,20),(24,16),(19,19))),
     (5, ((45,17),(51,17),(57,19),(51,18))),
     (8, ((28,2),(38,0),(30,2))),
-    # Reflections from the magma above and the rail below.
+    # Thin reflections keep the dark silhouette visible against the terminal.
     (12, ((13,10),(19,5),(27,1),(35,.4),(27,2),(20,5.6))),
     (13, ((37,11),(42,12),(54,16),(50,15.5))),
     (12, ((38,50),(42,55),(47,59),(43,57))),
@@ -391,17 +444,25 @@ SILHOUETTE = (
 
 
 def frame(w, h, t):
+    scene = Scene(w,h-3)
     boost = smooth((t-1.52)/.91)
-    distance = 1.78*t+.38*t*t+2.1*boost
+    distance = 1.78*t + .38*t*t + 2.1*boost
     van = w*(.31+.026*sin(2.6*t))
-    height = 2*(h-3)
-    horizon = round(height*.483)
-    image = space(w,horizon,van,t,distance)
-    highway(image,w,height,van,t,distance)
-    rider(image,van,horizon,t,boost)
-    footer = [[(None,' ')]*w for _ in range(3)]
-    captions(footer,t)
-    return image, footer
+    horizon = round(scene.h*.49)
+    scene.space(van,horizon,t,distance)
+    scene.road(van,horizon,distance,t)
+    scene.rider(van,horizon,t,boost)
+    grid = scene.cells + [[(16,' ')]*w for _ in range(3)]
+    captions(grid,t)
+    return grid
+
+
+@lru_cache(maxsize=256)
+def foreground(color):
+    if isinstance(color, int):
+        return f'{CSI}38;5;{color}m'
+    r,g,b = bytes.fromhex(color[1:])
+    return f'{CSI}38;2;{r};{g};{b}m'
 
 
 def captions(grid, t):
@@ -434,45 +495,19 @@ def captions(grid, t):
         grid[-1][x+size+2+i] = FIRE[-2], ch
 
 
-@lru_cache(maxsize=512)
-def paint(color, layer=38):
-    return f'{CSI}{layer};2;%d;%d;%dm' % tuple(bytes.fromhex(color[1:]))
-
-
-def render(frame, margin):
-    """Use both halves of a cell, resetting the colour before every margin."""
-    image, footer = frame
-    pad = ' '*margin
-    out = []
-    for upper, lower in zip(image[::2], image[1::2]):
-        row = [pad]
-        fg = bg = None
-        for top, bottom in zip(upper,lower):
-            if top == bottom:
-                if fg != top:
-                    row.append(paint(top))
-                    fg = top
-                row.append('█')
-            else:
-                if fg != top:
-                    row.append(paint(top))
-                    fg = top
-                if bg != bottom:
-                    row.append(paint(bottom,48))
-                    bg = bottom
-                row.append('▀')
-        row.append(CSI+'0m')
-        out.append(''.join(row))
-    for cells in footer:
-        row = [pad]
-        fg = None
-        for color, ch in cells:
-            if color and color != fg:
-                row.append(paint(color))
-                fg = color
-            row.append(ch)
-        out.append(''.join(row))
-    return '\r\n'.join(out)+CSI+'0m'
+def render(grid, margin):
+    """Print ordinary lines. Spaces overwrite the previous frame's glyphs."""
+    lines = []
+    last = None
+    for row in grid:
+        out = [' ' * margin]
+        for color, ch in row:
+            if ch != ' ' and color != last:
+                out.append(foreground(color))
+                last = color
+            out.append(ch)
+        lines.append(''.join(out))
+    return '\r\n'.join(lines) + CSI + '0m'
 
 
 def run():
@@ -496,7 +531,8 @@ def run():
     begin, end = (CSI+'?2026h', CSI+'?2026l') if sync else ('','')
     start = time.monotonic()
     try:
-        # Clear only the visible area. Scrollback and the Kitty palette stay intact.
+        # Reset inherited styles before erasing the visible area. No custom
+        # background, no palette changes, and no scrollback erase (CSI 3 J).
         top = (rows-h)//2
         prefix = f'{CSI}0m{CSI}?25l{CSI}2J{CSI}H{CSI}{top}B'
         while (t := time.monotonic()-start) < DURATION:
