@@ -139,6 +139,8 @@ def theme(name):
     else:
         render(name)
     write(current, name + "\n")
+    # An explicit reselect can regenerate overlays without changing the name.
+    write(state / "revision", os.urandom(16).hex() + "\n")
     print(f"OVERDRIVE // {name.upper()}")
     if os.getenv("RICE_KITTY_INCLUDE") == "1" and os.getenv("KITTY_WINDOW_ID") and not os.getenv("SSH_CONNECTION"):
         subprocess.run(["pkill", "-USR1", "-u", str(os.getuid()), "-x", r"kitty|\.kitty-wrapped"])

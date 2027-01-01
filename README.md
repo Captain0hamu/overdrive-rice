@@ -74,3 +74,11 @@ CPU-driven saturation, tint, zoom, jitter and signal tears via KDE's
 `cpu/all/usage` sensor. No images are bundled. Other wallpaper plugins are
 skipped. Log back in after installing if Plasma has not discovered the plugin.
 Set `RICE_PLASMA=0` to keep changes terminal-only.
+
+## Testing
+
+Run the CLI/Bash hook regression tests without a desktop session:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
