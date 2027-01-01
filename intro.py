@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dusk — full-size, foreground-only Kitty intro for overdrive-rice.
+"""Quiet — full-size, foreground-only Kitty intro for overdrive-rice.
 
 The active terminal grid determines the artwork size. No stdin, alternate
 screen, background colours or external dependencies. Also runs via runpy.
@@ -15,14 +15,7 @@ from math import ceil, cos, floor, sin, sqrt
 DURATION = 3.25
 FPS = 28
 CSI = '\033['
-ICE = ('#2c83ff','#16ceff','#14fff5','#74fffa','#c7fffa')
 FIRE = ('#ff374e','#ff641d','#ff9422','#ffce47','#fff49f','#fffbea')
-MESSAGES = (
-    ("Okey, job's done...", 0.12, 1.55, ICE),
-    ("Free to go now.", 1.70, DURATION, FIRE[1:]),
-)
-
-WHITE = '#fffdf2'
 # Keep bright type separate from the larger, less intense areas of the scene.
 EXHAUST = ('#962346','#c03a37','#db5f30','#e78a42','#eda962','#f9ce88')
 DOTS = (1, 2, 4, 64, 8, 16, 32, 128)
@@ -444,7 +437,9 @@ SILHOUETTE = (
 
 
 def frame(w, h, t):
-    scene = Scene(w,h-3)
+    rows = caption_rows(w, h)
+    footer = rows + 2 + (rows == 5)
+    scene = Scene(w,h-footer)
     boost = smooth((t-1.52)/.91)
     distance = 1.78*t + .38*t*t + 2.1*boost
     van = w*(.31+.026*sin(2.6*t))
@@ -452,8 +447,8 @@ def frame(w, h, t):
     scene.space(van,horizon,t,distance)
     scene.road(van,horizon,distance,t)
     scene.rider(van,horizon,t,boost)
-    grid = scene.cells + [[(16,' ')]*w for _ in range(3)]
-    captions(grid,t)
+    grid = scene.cells + [[(16,' ')]*w for _ in range(footer)]
+    captions(grid, t, rows)
     return grid
 
 
@@ -465,19 +460,117 @@ def foreground(color):
     return f'{CSI}38;2;{r};{g};{b}m'
 
 
-def captions(grid, t):
-    """Type one centered phrase at a time over a fresh caption row."""
+# The first value is the row relative to the cap line. Keep a shared
+# baseline across both sentences, with one more row for descenders.
+FACE = {
+    'O': (0, '┏━━━┓|┃   ┃|┃   ┃|┗━━━┛'),
+    'k': (0, '╻   |┃ ┏╸|┣━┫ |╹ ┗╸'),
+    'e': (1, '┏━━┓|┣━━┛|┗━━╸'),
+    'y': (1, '╻  ╻|┃  ┃|┗━━┫|╺━━┛'),
+    'j': (0, '  ▪| ╺┓|  ┃|  ┃|╺━┛'),
+    'o': (1, '┏━━┓|┃  ┃|┗━━┛'),
+    'b': (0, '╻   |┣━━┓|┃  ┃|┗━━┛'),
+    'd': (0, '   ╻|┏━━┫|┃  ┃|┗━━┛'),
+    's': (1, '┏━━╸|┗━━┓|╺━━┛'),
+    'n': (1, '┏━━┓|┃  ┃|╹  ╹'),
+    'F': (0, '┏━━━╸|┃    |┣━━╸ |╹    '),
+    'r': (1, '┏━╸|┃  |╹  '),
+    't': (0, ' ╻ |╺╋╸| ┃ | ┗╸'),
+    'g': (1, '┏━━┓|┃  ┃|┗━━┫|╺━━┛'),
+    'w': (1, '╻   ╻|┃ ╻ ┃|┗━┻━┛'),
+    "'": (0, '╻|╹'),
+    ',': (3, '╻|┛'),
+    '.': (3, '▪'),
+    ' ': (0, '  '),
+}
+
+# A smaller cut for terminal splits, drawn in quarter blocks.
+SMALL = {
+    'O': (0, '▞▀▖|▌ ▌|▚▄▘'),
+    'k': (0, '▌  |▙▞ |▌▝▖'),
+    'e': (0, '▗▄ |▙▄▌|▚▄▖'),
+    'y': (0, '▖▗|▌▐|▚▟|▗▞'),
+    'j': (0, ' ▘| ▌| ▌|▄▘'),
+    'o': (0, '▗▖|▌▐|▚▞'),
+    'b': (0, '▌ |▛▚|▙▞'),
+    's': (0, '▗▄|▚▖|▄▞'),
+    'd': (0, ' ▐|▞▜|▚▟'),
+    'n': (0, '▄▖|▌▐|▌▐'),
+    'F': (0, '▛▀▘|▛▀ |▌  '),
+    'r': (0, '▖▄|▛ |▌ '),
+    't': (0, '▟▄|▐ |▝▄'),
+    'g': (0, '▗▄|▌▐|▚▟|▗▞'),
+    'w': (0, '▖ ▗|▌▄▐|▚▀▞'),
+    "'": (0, '▌'),
+    ',': (2, '▗|▞'),
+    '.': (2, '▖'),
+    ' ': (0, ' '),
+}
+
+# Start times are relative to the beginning of each line. The pauses after
+# "Okey," and "go" are longer than the spaces inside a spoken phrase.
+MESSAGES = (
+    ("Okey, job's done...", .12, 1.55, (191, 211, 226), (0, .34, .58)),
+    ("Free to go now.", 1.70, DURATION, (218, 209, 196), (0, .23, .37, .70)),
+)
+
+
+def caption_rows(w, h):
+    if w >= 96 and h >= 28:
+        return 5
+    if w >= 56 and h >= 18:
+        return 4
+    return 1
+
+
+@lru_cache(maxsize=6)
+def layout(text, cues, rows):
+    """Position the full phrase before revealing it, keeping the text still."""
+    font = FACE if rows == 5 else SMALL
+    pen = 0
+    cells = []
+    word = 0
+    onset = 0
+    for letter in text:
+        if letter == ' ':
+            word += 1
+            onset = cues[word]
+        elif letter == '.':
+            onset += .064
+        y0, glyph = (0, letter) if rows == 1 else font[letter]
+        lines = glyph.split('|')
+        for y, line in enumerate(lines, y0):
+            for x, ch in enumerate(line):
+                if ch != ' ':
+                    cells.append((pen+x, y, ch, onset))
+        pen += len(lines[0]) + (rows > 1)
+        if letter not in ' .':
+            onset += .022
+    return pen - (rows > 1), cells
+
+
+@lru_cache(maxsize=64)
+def tint(rgb, level):
+    """Quantised fades keep the ANSI colour cache small."""
+    return '#' + ''.join(f'{round(c*level/24):02x}' for c in rgb)
+
+
+def captions(grid, t, rows):
     width = len(grid[0])
-    for text, start, end, palette in MESSAGES:
+    top = len(grid) - rows - 1 - (rows == 5)
+    for text, start, end, tone, cues in MESSAGES:
         if not start <= t < end:
             continue
-        x = (width - len(text)) // 2
-        for i, char in enumerate(text):
-            age = t - start - i * .045
+        length, cells = layout(text, cues, rows)
+        left = (width-length)//2
+        # The first line recedes to silence. Leave the second on screen.
+        fade = smooth((end-t)/.16) if end < DURATION else 1
+        for x, y, ch, onset in cells:
+            age = t - start - onset
             if age < 0:
-                break
-            color = WHITE if age < .095 else palette[i*len(palette)//len(text)]
-            grid[-2][x+i] = color, char
+                continue
+            level = max(1, round(24 * fade * smooth(age/.155)))
+            grid[top+y][left+x] = tint(tone, level), ch
         break
 
     # Fit the bar around the label as the text changes.
